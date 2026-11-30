@@ -1,0 +1,62 @@
+#!/bin/bash
+# Usage: window <action>. Acts on the focused window.
+
+set -euo pipefail
+
+action="${1:-}"
+window_json=$(hyprctl activewindow -j)
+address=$(jq -r '.address // empty' <<<"$window_json")
+[[ -n $address ]] || exit 0
+target="address:$address"
+
+dispatch() {
+  hyprctl dispatch "$1" >/dev/null
+}
+
+read -r mon_x mon_y mon_w mon_h <<<"$(hyprctl monitors -j | jq -r --argjson id "$(jq '.monitor' <<<"$window_json")" '
+  .[] | select(.id == $id)
+  | (.scale) as $s
+  | (if (.transform % 2) == 1 then [.height, .width] else [.width, .height] end) as $size
+  | "\(.x + .reserved[0]) \(.y + .reserved[1]) \(($size[0] / $s | floor) - .reserved[0] - .reserved[2]) \(($size[1] / $s | floor) - .reserved[1] - .reserved[3])"')"
+gap=$(hyprctl getoption general:gaps_out -j | jq -r '(.custom // "") | split(" ") | .[0] // empty' 2>/dev/null || true)
+[[ $gap =~ ^[0-9]+$ ]] || gap=$(hyprctl getoption general:gaps_out -j | jq -r '.int // 10')
+
+floating() {
+  dispatch "hl.dsp.window.float({ action = \"on\", window = \"$target\" })"
+}
+
+place() {
+  local x=$1 y=$2 w=$3 h=$4
+  floating
+  dispatch "hl.dsp.window.resize({ x = $w, y = $h, relative = false, window = \"$target\" })"
+  dispatch "hl.dsp.window.move({ x = $x, y = $y, relative = false, window = \"$target\" })"
+}
+
+usable_w=$((mon_w - gap * 2))
+usable_h=$((mon_h - gap * 2))
+left=$((mon_x + gap))
+top=$((mon_y + gap))
+half_w=$(((usable_w - gap) / 2))
+half_h=$(((usable_h - gap) / 2))
+
+case "$action" in
+  toggle-floating) dispatch "hl.dsp.window.float({ action = \"toggle\", window = \"$target\" })" ;;
+  center)
+    floating
+    dispatch "hl.dsp.window.center({ window = \"$target\" })"
+    ;;
+  reasonable-size)
+    w=$((usable_w * 6 / 10)) h=$((usable_h * 7 / 10))
+    place $((left + (usable_w - w) / 2)) $((top + (usable_h - h) / 2)) $w $h
+    ;;
+  left-half) place $left $top $half_w $usable_h ;;
+  right-half) place $((left + half_w + gap)) $top $half_w $usable_h ;;
+  top-half) place $left $top $usable_w $half_h ;;
+  bottom-half) place $left $((top + half_h + gap)) $usable_w $half_h ;;
+  next-display)
+    next=$(hyprctl monitors -j | jq -r --argjson id "$(jq '.monitor' <<<"$window_json")" '
+      sort_by(.x, .y) | (map(.id) | index($id)) as $i | .[(($i + 1) % length)].name')
+    dispatch "hl.dsp.window.move({ monitor = \"$next\", window = \"$target\" })"
+    ;;
+  *) echo "unknown window action: $action" >&2; exit 2 ;;
+esac

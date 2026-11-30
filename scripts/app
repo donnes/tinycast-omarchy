@@ -1,0 +1,57 @@
+#!/bin/bash
+# Usage: app <reveal|quit|force-quit|restart> <desktop-id> [window-class...]
+
+set -euo pipefail
+
+action="${1:-}"
+desktop_id="${2:-}"
+shift 2 || true
+classes=("$@")
+
+desktop_file() {
+  local name="$desktop_id"
+  [[ $name == *.desktop ]] || name="$name.desktop"
+  local dirs=("${XDG_DATA_HOME:-$HOME/.local/share}")
+  IFS=: read -ra data_dirs <<<"${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+  dirs+=("${data_dirs[@]}")
+  for dir in "${dirs[@]}"; do
+    if [[ -f $dir/applications/$name ]]; then
+      echo "$dir/applications/$name"
+      return
+    fi
+  done
+}
+
+windows() {
+  hyprctl clients -j | jq -r --args '.[] | select(.class as $c | $ARGS.positional | index($c)) | "\(.address) \(.pid)"' "${classes[@]}"
+}
+
+quit() {
+  while read -r address _; do
+    [[ -n $address ]] && hyprctl dispatch "hl.dsp.window.close({ window = \"address:$address\" })" >/dev/null
+  done < <(windows)
+}
+
+wait_gone() {
+  for _ in $(seq 1 50); do
+    [[ -z $(windows) ]] && return
+    sleep 0.1
+  done
+}
+
+case "$action" in
+  reveal)
+    file=$(desktop_file)
+    [[ -n $file ]] && exec nautilus --select "$file"
+    ;;
+  quit) quit ;;
+  force-quit)
+    windows | awk '{print $2}' | sort -u | xargs -r kill -9
+    ;;
+  restart)
+    quit
+    wait_gone
+    exec uwsm-app -- gtk-launch "${desktop_id%.desktop}.desktop"
+    ;;
+  *) echo "unknown app action: $action" >&2; exit 2 ;;
+esac

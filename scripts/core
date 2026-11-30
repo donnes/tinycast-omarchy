@@ -1,0 +1,51 @@
+#!/bin/bash
+# Runs Tinycast's helper, building it from core/ the first time and after an update.
+
+set -euo pipefail
+
+plugin=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/tinycast"
+bin="$cache/bin/tinycast-core"
+PATH="$PATH:$HOME/.cargo/bin"
+
+source_version() {
+  cd "$plugin/core" && find . -path ./target -prune -o -type f \( -name '*.rs' -o -name 'Cargo.toml' -o -name 'Cargo.lock' \) -print0 |
+    sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1
+}
+
+current() {
+  [[ -x $bin && $(cat "$bin.version" 2>/dev/null) == "$want" ]]
+}
+
+notify() {
+  notify-send "$@" >/dev/null 2>&1 || true
+}
+
+want=$(source_version)
+
+if ! current; then
+  if ! command -v cargo >/dev/null; then
+    notify -u critical "Tinycast" "Rust (cargo) is needed to build Tinycast's helper. Install it, then restart the Omarchy shell."
+    sleep 300
+    exit 1
+  fi
+  mkdir -p "$cache/bin"
+  exec 9>"$cache/build.lock"
+  flock 9
+  if ! current; then
+    notify "Tinycast" "Building the helper. This takes about a minute."
+    if ! CARGO_TARGET_DIR="$cache/build" cargo build --release --locked --manifest-path "$plugin/core/Cargo.toml" >"$cache/build.log" 2>&1; then
+      exec 9>&-
+      notify -u critical "Tinycast" "The helper failed to build. See $cache/build.log"
+      sleep 300
+      exit 1
+    fi
+    install -m755 "$cache/build/release/tinycast-core" "$bin.new"
+    mv "$bin.new" "$bin"
+    echo "$want" >"$bin.version"
+    notify "Tinycast" "Ready"
+  fi
+  exec 9>&-
+fi
+
+exec "$bin" "$@"
