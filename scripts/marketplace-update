@@ -1,17 +1,17 @@
 #!/bin/bash
-# Asks the Omarchy plugin marketplace to verify and publish origin/main.
+# Asks the Omarchy plugin marketplace to verify and publish main on GitHub.
 # Edits our open request if there is one, so there is never more than one pending.
 
 set -euo pipefail
 
 marketplace=omacom/omarchy-plugin-marketplace
-repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-cd "$repo"
+repo=donnes/tinycast-omarchy
 
-git fetch -q origin main
-commit=$(git rev-parse origin/main)
-plugin_id=$(git show "$commit:manifest.json" | jq -r .id)
-title="[Verify]: $(git show "$commit:manifest.json" | jq -r .name)"
+commit=$(gh api "repos/$repo/commits/main" --jq .sha)
+manifest=$(gh api "repos/$repo/contents/manifest.json?ref=$commit" -H "Accept: application/vnd.github.raw")
+plugin_id=$(jq -r .id <<<"$manifest")
+title="[Verify]: $(jq -r .name <<<"$manifest")"
+repo_url=$(gh repo view "$repo" --json url --jq .url)
 body=$(mktemp)
 trap 'rm -f "$body"' EXIT
 
@@ -26,7 +26,7 @@ $plugin_id
 
 ### Repository URL
 
-https://github.com/donnes/tinycast-omarchy
+$repo_url
 
 ### Target commit
 
