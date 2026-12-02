@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img src="preview.png" alt="Tinycast for Omarchy command palette">
+  <img src="docs/launcher.png" alt="Tinycast for Omarchy command palette">
 </p>
 
 An Omarchy shell plugin in QML with a Rust helper. No Electron, no account, no telemetry. It
