@@ -995,7 +995,7 @@ Item {
     return "Search for apps and commands…"
   }
 
-  Component.onCompleted: Quickshell.execDetached(["mkdir", "-p", root.stateDir])
+  Component.onCompleted: Quickshell.execDetached(["install", "-d", "-m", "700", root.stateDir])
 
   Process {
     id: core

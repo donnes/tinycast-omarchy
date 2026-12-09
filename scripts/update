@@ -1,7 +1,7 @@
 #!/bin/bash
 # Usage: update [check]. With check, prints "available", "current" or "unavailable" for this
-# checkout, asking the origin at most once a day. Without it, asks the origin now and installs a
-# newer commit through omarchy plugin update, if there is one.
+# checkout, asking the origin at most once a day. Without it, asks the origin now and offers a
+# newer commit in a notification, installing that exact commit only when the user picks Install.
 
 set -uo pipefail
 
@@ -45,16 +45,27 @@ if [[ ${1:-} == check ]]; then
   exit 0
 fi
 
-case $(state "$(ask_origin)") in
+remote=$(ask_origin)
+case $(state "$remote") in
   current) notify "Tinycast" "Tinycast is up to date." ;;
   unavailable) notify -u critical "Tinycast" "Couldn't check for updates." ;;
   available)
-    notify "Tinycast" "Updating Tinycast…"
-    id=$(jq -r .id "$plugin/manifest.json")
-    if error=$(omarchy plugin update "$id" --yes 2>&1 >/dev/null); then
-      notify "Tinycast" "Tinycast is updated."
-    else
-      notify -u critical "Tinycast" "The update failed: ${error##*$'\n'}"
-    fi
+    choice=$(notify-send -u critical -A install="Install Update" -A changes="View Changes" \
+      "Tinycast update available" "Commit ${remote:0:7} is on GitHub." 2>/dev/null)
+    case $choice in
+      changes) xdg-open "$(jq -r .homepage "$plugin/manifest.json")/compare/$(git -C "$plugin" rev-parse HEAD)...$remote" ;;
+      install)
+        if [[ $(ask_origin) != "$remote" ]]; then
+          notify -u critical "Tinycast" "Tinycast changed since this check. Check for updates again."
+          exit 0
+        fi
+        id=$(jq -r .id "$plugin/manifest.json")
+        if error=$(omarchy plugin update "$id" --yes 2>&1 >/dev/null); then
+          notify "Tinycast" "Tinycast is updated to ${remote:0:7}."
+        else
+          notify -u critical "Tinycast" "The update failed: ${error##*$'\n'}"
+        fi
+        ;;
+    esac
     ;;
 esac
