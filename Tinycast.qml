@@ -1602,22 +1602,52 @@ Item {
           anchors.left: parent.left
           anchors.bottom: parent.bottom
           anchors.margins: Style.spacing.xxl
-          width: root.updateAvailable ? menuRow.implicitWidth + Style.spacing.huge * 2 : root.pillHeight
+          width: root.pillHeight
           height: root.pillHeight
           radius: height / 2
           color: menuHover.containsMouse || (root.actionsOpen && root.actionsMode === "menu") ? Qt.lighter(root.surface, 1.2) : root.surface
           border.color: root.hairline
           border.width: Style.spacing.hairline
 
+          Text {
+            textFormat: Text.PlainText
+            anchors.centerIn: parent
+            text: "󰍜"
+            color: root.foreground
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.iconLarge
+          }
+
+          MouseArea {
+            id: menuHover
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.actionsOpen && root.actionsMode === "menu" ? root.closeActions() : root.openActions("menu")
+          }
+        }
+
+        Rectangle {
+          visible: root.updateAvailable
+          anchors.left: menuButton.right
+          anchors.leftMargin: Style.spacing.md
+          anchors.verticalCenter: menuButton.verticalCenter
+          width: updateRow.implicitWidth + Style.spacing.huge * 2
+          height: root.pillHeight
+          radius: height / 2
+          color: updateHover.containsMouse ? Qt.lighter(root.surface, 1.2) : root.surface
+          border.color: root.hairline
+          border.width: Style.spacing.hairline
+
           Row {
-            id: menuRow
+            id: updateRow
             anchors.centerIn: parent
             spacing: Style.spacing.md
 
             Text {
               textFormat: Text.PlainText
               anchors.verticalCenter: parent.verticalCenter
-              text: root.updateAvailable ? "󰇚" : "󰍜"
+              text: "󰇚"
               color: root.foreground
               font.family: root.fontFamily
               font.pixelSize: Style.font.iconLarge
@@ -1625,7 +1655,6 @@ Item {
 
             Text {
               textFormat: Text.PlainText
-              visible: root.updateAvailable
               anchors.verticalCenter: parent.verticalCenter
               text: "Update available"
               color: root.foreground
@@ -1635,11 +1664,11 @@ Item {
           }
 
           MouseArea {
-            id: menuHover
+            id: updateHover
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: root.actionsOpen && root.actionsMode === "menu" ? root.closeActions() : root.openActions("menu")
+            onClicked: root.run({ type: "update" })
           }
         }
 
