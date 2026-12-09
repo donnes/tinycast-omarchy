@@ -74,7 +74,8 @@ omarchy plugin add https://github.com/donnes/tinycast-omarchy --enable
 The first time it starts, Tinycast builds its helper from `core/` into `~/.cache/tinycast`. That
 takes about a minute and downloads the crates in `core/Cargo.lock`; a notification says when it
 is ready. Tinycast checks its git origin for a new commit once a day and shows "Update available"
-in the corner; Check for Updates, in the menu or the search, installs it.
+in the corner. Check for Updates, in the menu or the search, names the new commit and installs
+it only when you pick Install Update.
 
 To go back to the stock menu:
 
