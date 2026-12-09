@@ -13,6 +13,11 @@ fi
 mkdir -p "$plugin_dir"
 rsync -a --delete --exclude .git --exclude core/target "$repo/" "$plugin_dir/"
 
+if [[ -d $plugin_dir/.git ]]; then
+  git -C "$repo" push --quiet --force "$plugin_dir" HEAD:refs/tinycast/dev-install
+  git -C "$plugin_dir" reset --quiet refs/tinycast/dev-install
+fi
+
 if omarchy plugin list --json | jq -e '.[] | select(.id == "donnes.tinycast" and .enabled)' >/dev/null 2>&1; then
   omarchy restart shell
 else
