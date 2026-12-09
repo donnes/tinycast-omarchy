@@ -32,6 +32,7 @@ Item {
   property string actionsMode: "item"
   property string actionsQuery: ""
   property int actionsIndex: 0
+  property bool updateAvailable: false
 
   property int requestId: 0
   property int aiRequestId: -1
@@ -108,7 +109,7 @@ Item {
     }
     return Results.actionsFor(root.selectedRow, { favorites: root.favorites, usage: root.usage, nowMs: Date.now() })
   }
-  readonly property var panelActions: Results.filterActions(root.actionsMode === "menu" ? Results.menuActions() : root.itemActions, root.actionsQuery)
+  readonly property var panelActions: Results.filterActions(root.actionsMode === "menu" ? Results.menuActions(root.manifest ? root.manifest.homepage : "") : root.itemActions, root.actionsQuery)
   readonly property var primaryAction: root.itemActions.length > 0 && root.itemActions[0].keys.length === 1 ? root.itemActions[0] : null
 
   function open(payloadJson) {
@@ -797,6 +798,10 @@ Item {
       root.dismiss()
       Util.execDetached(String(action.command))
       return
+    case "update":
+      root.dismiss()
+      root.script("update", [])
+      return
     case "window":
       root.dismiss()
       Util.execArgv(["bash", "-c", 'sleep 0.15; exec "$0" "$1"', root.pluginDir + "/scripts/window", action.op])
@@ -1012,6 +1017,20 @@ Item {
     id: restartCore
     interval: 2000
     onTriggered: core.running = true
+  }
+
+  Timer {
+    interval: 60 * 60 * 1000
+    running: true
+    repeat: true
+    triggeredOnStart: true
+    onTriggered: updateCheck.running = true
+  }
+
+  Process {
+    id: updateCheck
+    command: [root.pluginDir + "/scripts/update", "check"]
+    stdout: StdioCollector { onStreamFinished: root.updateAvailable = text.trim() === "available" }
   }
 
   FileView {
@@ -1583,20 +1602,36 @@ Item {
           anchors.left: parent.left
           anchors.bottom: parent.bottom
           anchors.margins: Style.spacing.xxl
-          width: root.pillHeight
+          width: root.updateAvailable ? menuRow.implicitWidth + Style.spacing.huge * 2 : root.pillHeight
           height: root.pillHeight
           radius: height / 2
           color: menuHover.containsMouse || (root.actionsOpen && root.actionsMode === "menu") ? Qt.lighter(root.surface, 1.2) : root.surface
           border.color: root.hairline
           border.width: Style.spacing.hairline
 
-          Text {
-            textFormat: Text.PlainText
+          Row {
+            id: menuRow
             anchors.centerIn: parent
-            text: "󰍜"
-            color: root.foreground
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.iconLarge
+            spacing: Style.spacing.md
+
+            Text {
+              textFormat: Text.PlainText
+              anchors.verticalCenter: parent.verticalCenter
+              text: root.updateAvailable ? "󰇚" : "󰍜"
+              color: root.foreground
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.iconLarge
+            }
+
+            Text {
+              textFormat: Text.PlainText
+              visible: root.updateAvailable
+              anchors.verticalCenter: parent.verticalCenter
+              text: "Update available"
+              color: root.foreground
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.body
+            }
           }
 
           MouseArea {

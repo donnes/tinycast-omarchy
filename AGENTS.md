@@ -12,6 +12,8 @@ It's listed in the Omarchy plugin marketplace. Linux with Omarchy 4.5+ only.
    `~/.config/tinycast/config.toml` and `~/.local/state/tinycast/`.
 2. **Nothing leaves the machine unless a search asks for it.** No account, no telemetry. Stock
    quotes are fetched only when a search asks for one, and exchange rates are cached for 12 hours.
+   The one background request is a daily `git ls-remote` against the plugin's own origin, to
+   show "Update available".
 3. **One process, keyboard first.** Everything runs inside omarchy-shell plus the `core` helper,
    never a second Quickshell process. Every action works from the keyboard.
 
