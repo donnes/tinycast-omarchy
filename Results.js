@@ -34,7 +34,10 @@ var GLYPHS = {
   open: "󰏌",
   paste: "󰆒",
   run: "󰐊",
-  ai: "󱙺"
+  ai: "󱙺",
+  update: "󰇚",
+  changelog: "󰋚",
+  about: "󰋽"
 }
 
 var TYPE_LABELS = {
@@ -58,7 +61,8 @@ var BUILTINS = [
   { id: "ai", title: "Ask AI", glyph: GLYPHS.ai, action: { type: "ai-open" } },
   { id: "chats", title: "Chat History", glyph: "󰭹", action: { type: "view", view: "chats" } },
   { id: "omarchy", title: "Omarchy Menu", glyph: "󰍜", action: { type: "omarchy-open", route: "" } },
-  { id: "config", title: "Tinycast Settings", glyph: GLYPHS.config, action: { type: "config" } }
+  { id: "config", title: "Tinycast Settings", glyph: GLYPHS.config, action: { type: "config" } },
+  { id: "update", title: "Check for Updates", glyph: GLYPHS.update, action: { type: "update" } }
 ]
 
 function hypr(expr) { return { type: "hypr", expr: expr } }
@@ -492,7 +496,7 @@ function primaryTitle(r) {
   case "chat-open": return "Open Chat"
   case "window": case "hypr": return r.kind === "workspace" ? "Run Workspace Command" : "Run Window Command"
   case "later": return r.kind === "window" ? "Run Window Command" : "Run Command"
-  case "run": return "Run Command"
+  case "run": case "update": return "Run Command"
   case "copy": return r.type === "answer" ? "Copy Answer" : "Copy"
   case "paste": return r.kind === "snippet" ? "Paste Snippet" : "Paste"
   case "clipboard": return "Paste to Active App"
@@ -568,8 +572,12 @@ function actionsFor(r, context) {
   return out
 }
 
-function menuActions() {
+function menuActions(homepage) {
   return [
+    { title: "Check for Updates", glyph: GLYPHS.update, keys: [], run: { type: "update" } },
+    { title: "Changelog", glyph: GLYPHS.changelog, keys: [], run: { type: "open", url: homepage + "/commits" } },
+    { type: "separator" },
+    { title: "About Tinycast", glyph: GLYPHS.about, keys: [], run: { type: "open", url: homepage } },
     { title: "Settings", glyph: GLYPHS.config, keys: ["Ctrl", ","], run: { type: "config" } },
     { type: "separator" },
     { title: "Show All Hidden Items", glyph: GLYPHS.unhide, keys: [], run: { type: "unhide-all" } },

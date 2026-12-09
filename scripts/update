@@ -1,0 +1,60 @@
+#!/bin/bash
+# Usage: update [check]. With check, prints "available", "current" or "unavailable" for this
+# checkout, asking the origin at most once a day. Without it, asks the origin now and installs a
+# newer commit through omarchy plugin update, if there is one.
+
+set -uo pipefail
+
+plugin=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+last_check="${XDG_STATE_HOME:-$HOME/.local/state}/tinycast/update-check"
+
+ask_origin() {
+  local remote
+  remote=$(GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -oBatchMode=yes}" \
+    timeout 20 git -C "$plugin" ls-remote origin HEAD 2>/dev/null | cut -f1)
+  mkdir -p "${last_check%/*}"
+  echo "$(date +%s) $remote" >"$last_check"
+  echo "$remote"
+}
+
+state() {
+  local remote=$1
+  [[ -n $remote ]] || { echo unavailable; return; }
+  if git -C "$plugin" merge-base --is-ancestor "$remote" HEAD 2>/dev/null; then
+    echo current
+  else
+    echo available
+  fi
+}
+
+notify() {
+  notify-send "$@" >/dev/null 2>&1 || true
+}
+
+if [[ ! -d $plugin/.git ]]; then
+  [[ ${1:-} == check ]] && echo unavailable || notify -u critical "Tinycast" "Couldn't check for updates."
+  exit 0
+fi
+
+if [[ ${1:-} == check ]]; then
+  read -r checked_at remote 2>/dev/null <"$last_check"
+  if (( $(date +%s) - ${checked_at:-0} >= 24 * 60 * 60 )); then
+    remote=$(ask_origin)
+  fi
+  state "${remote:-}"
+  exit 0
+fi
+
+case $(state "$(ask_origin)") in
+  current) notify "Tinycast" "Tinycast is up to date." ;;
+  unavailable) notify -u critical "Tinycast" "Couldn't check for updates." ;;
+  available)
+    notify "Tinycast" "Updating Tinycast…"
+    id=$(jq -r .id "$plugin/manifest.json")
+    if error=$(omarchy plugin update "$id" --yes 2>&1 >/dev/null); then
+      notify "Tinycast" "Tinycast is updated."
+    else
+      notify -u critical "Tinycast" "The update failed: ${error##*$'\n'}"
+    fi
+    ;;
+esac
