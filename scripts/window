@@ -46,8 +46,8 @@ case "$action" in
     dispatch "hl.dsp.window.center({ window = \"$target\" })"
     ;;
   reasonable-size)
-    w=$((usable_w * 6 / 10)) h=$((usable_h * 7 / 10))
-    place $((left + (usable_w - w) / 2)) $((top + (usable_h - h) / 2)) $w $h
+    w=$((mon_w * 7 / 10)) h=$((mon_h * 7 / 10))
+    place $((mon_x + (mon_w - w) / 2)) $((mon_y + (mon_h - h) / 2)) $w $h
     ;;
   left-half) place $left $top $half_w $usable_h ;;
   right-half) place $((left + half_w + gap)) $top $half_w $usable_h ;;
