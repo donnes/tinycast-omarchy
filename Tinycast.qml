@@ -1756,6 +1756,7 @@ Item {
           anchors.fill: parent
           z: 5
           visible: root.aiPicker !== "" || root.actionsOpen
+          hoverEnabled: true
           acceptedButtons: Qt.LeftButton | Qt.RightButton
           onPressed: function(mouse) {
             root.closePicker()
