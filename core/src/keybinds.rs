@@ -49,7 +49,7 @@ fn desktop_id(name: &str) -> String {
 
 pub fn fetch(omarchy_path: &Path, config_home: &Path) -> serde_json::Value {
     let script = omarchy_path.join("bin/omarchy-menu-keybindings");
-    let loader = r#"source <(sed -n '/^if \[\[ $1 == "--print"/q;p' "$0") && output_binding_records"#;
+    let loader = r#"functions=$(awk '/^if \[\[ .*"--print"/ { found = 1; exit } { print } END { exit !found }' "$0") && eval "$functions" && output_binding_records"#;
     let records = stdout(Command::new("bash").args(["-c", loader]).arg(&script));
     let browser = desktop_id(&stdout(&mut Command::new("omarchy-cmd-default-browser")));
     let terminal = std::fs::read_to_string(config_home.join("xdg-terminals.list"))
@@ -84,6 +84,24 @@ CTRL + C                            → Copy\tsendshortcut\tCTRL, C\n";
         assert_eq!(binds[1].keys, vec!["SUPER + W", "SUPER + Q"]);
         assert_eq!(binds[2].keys, vec!["PRINT"]);
         assert!(binds.iter().all(|b| b.description != "Tinycast" && b.dispatcher != "sendshortcut"));
+    }
+
+    #[test]
+    fn never_runs_the_keybindings_menu() {
+        let dir = std::env::temp_dir().join(format!("tinycast-keybinds-{}", std::process::id()));
+        let menu = dir.join("menu-opened");
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        let dispatch_lines = ["if [[ $1 == \"--print\" ]]; then", "if [[ ${1:-} == \"--print\" || ${1:-} == \"-p\" ]]; then", "if [[ \"$1\" = --print ]]; then"];
+        for dispatch in dispatch_lines {
+            let script = format!(
+                "output_binding_records() {{ printf 'PRINT → Screenshot\\texec\\tomarchy-capture-screenshot\\n'; }}\n{dispatch}\n  :\nfi\ntouch {}\n",
+                menu.display()
+            );
+            std::fs::write(dir.join("bin/omarchy-menu-keybindings"), script).unwrap();
+            fetch(&dir, &dir);
+            assert!(!menu.exists(), "reading keybindings opened the menu with: {dispatch}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
