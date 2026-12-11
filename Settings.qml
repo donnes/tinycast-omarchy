@@ -23,6 +23,7 @@ Item {
   readonly property var meta: app ? app.settingsMeta : ({})
   readonly property var features: (config && config.features) || ({})
   readonly property var items: (config && config.items) || ({})
+  readonly property var widgets: (config && config.widgets) || ({})
 
   readonly property color background: Qt.rgba(Commons.Color.menu.background.r, Commons.Color.menu.background.g, Commons.Color.menu.background.b, 1)
   readonly property color sidebar: Qt.darker(settings.background, 1.15)
@@ -43,6 +44,7 @@ Item {
     { id: "quicklinks", color: "#2F7CF6", title: "Quicklinks", glyph: "󰌹", group: "Launcher" },
     { id: "snippets", color: "#A2845E", title: "Snippets", glyph: "󰪸", group: "Launcher" },
     { id: "fallbacks", color: "#8E8E93", title: "Fallbacks", glyph: "󰖟", group: "Launcher" },
+    { id: "widgets", color: "#FF6B3D", title: "Widgets", glyph: "󰕮", group: "Launcher" },
     { id: "providers", color: "#E8457A", title: "AI Providers", glyph: "󰚩", group: "Features" },
     { id: "clipboard", color: "#8E5CF7", title: "Clipboard", glyph: "󰅇", group: "Features" },
     { id: "calculator", color: "#FF9F0A", title: "Calculator", glyph: "󰃬", group: "Features" },
@@ -56,6 +58,21 @@ Item {
   })
   readonly property var currentPage: settings.pages.filter(function(p) { return p.id === settings.page })[0] || settings.pages[0]
   readonly property color pageColor: settings.currentPage.color
+
+  readonly property var widgetCatalog: [
+    { id: "now-playing", title: "Now Playing", glyph: "󰝚", description: "" },
+    { id: "ai-usage", title: "AI Usage", glyph: "󰚩", description: "Weekly limits from Omarchy's agent usage." },
+    { id: "battery", title: "Battery", glyph: "󰁹", description: "" },
+    { id: "clocks", title: "Clocks", glyph: "󰥔", description: "" },
+    { id: "weather", title: "Weather", glyph: "󰖕", description: "Fetched from Open-Meteo while the launcher is open." },
+    { id: "stocks", title: "Stocks", glyph: "󰄪", description: "Fetched from Yahoo Finance while the launcher is open." }
+  ]
+  readonly property var slotOptions: [
+    { label: "Off", value: "off" },
+    { label: "Left", value: "0" },
+    { label: "Middle", value: "1" },
+    { label: "Right", value: "2" }
+  ]
 
   readonly property var searchEngines: [
     { label: "Google", value: "https://www.google.com/search?q={query}" },
@@ -99,6 +116,33 @@ Item {
       if (!entry.alias && !entry.hotkey && entry.enabled !== false) delete next.items[row.key]
       else next.items[row.key] = entry
     })
+  }
+
+  function widgetSlot(id) {
+    var slots = settings.widgets.slots || []
+    for (var i = 0; i < slots.length; i++) if (slots[i].indexOf(id) >= 0) return String(i)
+    return "off"
+  }
+
+  function setWidgetSlot(id, value) {
+    settings.update(function(next) {
+      next.widgets = next.widgets || {}
+      var slots = (next.widgets.slots || []).map(function(slot) { return slot.filter(function(w) { return w !== id }) })
+      while (slots.length < settings.slotOptions.length - 1) slots.push([])
+      if (value !== "off") slots[Number(value)].push(id)
+      next.widgets.slots = slots
+    })
+  }
+
+  function setWidgets(field, value) {
+    settings.update(function(next) {
+      next.widgets = next.widgets || {}
+      next.widgets[field] = value
+    })
+  }
+
+  function commaList(text) {
+    return text.split(",").map(function(part) { return part.trim() }).filter(function(part) { return part })
   }
 
   function item(key) {
@@ -416,6 +460,7 @@ Item {
             case "quicklinks": return quicklinksPage
             case "snippets": return snippetsPage
             case "fallbacks": return fallbacksPage
+            case "widgets": return widgetsPage
             case "providers": return providersPage
             case "clipboard": return clipboardPage
             case "calculator": return calculatorPage
@@ -1522,6 +1567,88 @@ Item {
   }
 
   Component {
+    id: widgetsPage
+
+    Column {
+      width: parent ? parent.width : 0
+
+      Card {
+        Repeater {
+          model: settings.widgetCatalog
+
+          Column {
+            required property var modelData
+            required property int index
+            width: parent.width
+
+            Separator { visible: index > 0 }
+
+            SettingRow {
+              glyph: modelData.glyph
+              title: modelData.title
+              description: modelData.description
+              Dropdown {
+                width: Style.space(150)
+                showLabel: false
+                value: settings.widgetSlot(modelData.id)
+                options: settings.slotOptions
+                onChanged: function(value) { settings.setWidgetSlot(modelData.id, value) }
+              }
+            }
+          }
+        }
+      }
+
+      SectionTitle { text: "Clocks" }
+
+      Card {
+        SettingRow {
+          title: "Cities"
+          description: "Separate cities with commas."
+          Field {
+            width: Style.space(280)
+            anchors.verticalCenter: parent.verticalCenter
+            placeholderText: "Omarchy's World Clock"
+            text: (settings.widgets.clocks || []).join(", ")
+            onEditingFinished: settings.setWidgets("clocks", settings.commaList(text))
+          }
+        }
+      }
+
+      SectionTitle { text: "Weather" }
+
+      Card {
+        SettingRow {
+          title: "Location"
+          Field {
+            width: Style.space(280)
+            anchors.verticalCenter: parent.verticalCenter
+            placeholderText: "Omarchy's location"
+            text: settings.widgets.location || ""
+            onEditingFinished: settings.setWidgets("location", text.trim())
+          }
+        }
+      }
+
+      SectionTitle { text: "Stocks" }
+
+      Card {
+        SettingRow {
+          title: "Symbols"
+          description: "Up to three, separated by commas."
+          Field {
+            width: Style.space(280)
+            anchors.verticalCenter: parent.verticalCenter
+            placeholderText: "AAPL, MSFT"
+            text: (settings.widgets.stocks || []).join(", ")
+            onEditingFinished: settings.setWidgets("stocks", settings.commaList(text))
+          }
+        }
+      }
+    }
+  }
+
+  Component {
     id: providersPage
 
     Column {
@@ -1734,7 +1861,7 @@ Item {
         Separator {}
         SettingRow {
           title: "Data Sources"
-          description: "Exchange rates from open.er-api.com. Stock and crypto quotes from Yahoo Finance."
+          description: "Exchange rates from open.er-api.com. Stock and crypto quotes from Yahoo Finance. Weather from Open-Meteo, only with the Weather widget on."
         }
       }
     }

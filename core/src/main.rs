@@ -11,6 +11,7 @@ mod net;
 mod omarchy;
 mod protocol;
 mod rates;
+mod widgets;
 
 use chrono::Utc;
 use chrono_tz::Tz;
@@ -164,6 +165,12 @@ fn main() {
     let assistant = ai::spawn_worker(output.clone());
     let provider_cache: Arc<std::sync::Mutex<Option<(std::time::Instant, serde_json::Value)>>> = Arc::default();
     let local = local_zone();
+    let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+    let widgets = Arc::new(widgets::Widgets::new(widgets::Paths {
+        usage: xdg_dir("XDG_STATE_HOME", ".local/state").join("omarchy/agents/usage"),
+        weather_location: home.join(".local/state/omarchy/settings/weather.json"),
+        shell_config: home.join(".config/omarchy/shell.json"),
+    }));
 
     refresh_omarchy(&output, &paths, &omarchy_running, &omarchy_last);
 
@@ -268,6 +275,26 @@ fn main() {
                         });
                     }
                 }
+                continue;
+            }
+            Some("widgets") => {
+                let config = configs.current().clone();
+                let settings = settings(&config, local);
+                let env = move || clock::Env { now: Utc::now(), local: settings.local, h24: settings.h24, month_first: settings.month_first };
+                widgets.launcher_open.store(true, Ordering::SeqCst);
+                output.send_value(&widgets.payload(&config.widgets, &env()));
+                if widgets.stale(&config.widgets) && !widgets.refreshing.swap(true, Ordering::SeqCst) {
+                    let (widgets, output) = (widgets.clone(), output.clone());
+                    std::thread::spawn(move || {
+                        widgets.refresh(&config.widgets);
+                        widgets.refreshing.store(false, Ordering::SeqCst);
+                        output.send_value(&widgets.payload(&config.widgets, &env()));
+                    });
+                }
+                continue;
+            }
+            Some("widgets-closed") => {
+                widgets.launcher_open.store(false, Ordering::SeqCst);
                 continue;
             }
             Some("keybindings") => {

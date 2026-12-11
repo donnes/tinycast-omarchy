@@ -37,7 +37,8 @@ var GLYPHS = {
   ai: "󱙺",
   update: "󰇚",
   changelog: "󰋚",
-  about: "󰋽"
+  about: "󰋽",
+  widgets: "󰕮"
 }
 
 var TYPE_LABELS = {
@@ -62,6 +63,7 @@ var BUILTINS = [
   { id: "chats", title: "Chat History", glyph: "󰭹", action: { type: "view", view: "chats" } },
   { id: "omarchy", title: "Omarchy Menu", glyph: "󰍜", action: { type: "omarchy-open", route: "" } },
   { id: "config", title: "Tinycast Settings", glyph: GLYPHS.config, action: { type: "config" } },
+  { id: "widgets", title: "Manage Widgets", glyph: GLYPHS.widgets, action: { type: "config", page: "widgets" } },
   { id: "update", title: "Check for Updates", glyph: GLYPHS.update, action: { type: "update" } }
 ]
 
@@ -377,6 +379,7 @@ function buildRoot(input) {
       rows.push(header("Commands"))
       commands.forEach(function(r) { rows.push(r) })
     }
+    if (input.widgets) rows.unshift({ type: "widgets", key: "widgets", title: "Widgets" })
     config.filter(function(item) { return item.kind === "error" }).forEach(function(item) { rows.unshift(coreRow(item)) })
     markShortcuts(rows, favorites, input)
     return rows
@@ -569,6 +572,39 @@ function actionsFor(r, context) {
     out.push({ type: "separator" })
     out.push({ title: "Uninstall Application", glyph: GLYPHS.trash, keys: [], destructive: true, run: { type: "uninstall", id: r.app.id, name: r.app.name } })
   }
+  return out
+}
+
+function visibleSlots(slots, available) {
+  return (slots || []).map(function(slot) {
+    return (slot || []).filter(function(id) { return !!available[id] })
+  }).filter(function(slot) { return slot.length > 0 })
+}
+
+function isProxyPlayer(player) {
+  return String(player.dbusName || "").toLowerCase().indexOf("playerctld") >= 0
+}
+
+function pickPlayer(players) {
+  var shown = (players || []).filter(function(p) { return p && !isProxyPlayer(p) && (p.trackTitle || p.trackArtist) })
+  return shown.filter(function(p) { return p.isPlaying })[0] || shown[0] || null
+}
+
+function widgetActions(id, context) {
+  var ctx = context || {}
+  var out = []
+  if (id === "now-playing") {
+    out.push({ title: ctx.playing ? "Pause" : "Play", glyph: ctx.playing ? "󰏤" : "󰐊", keys: ["↵"], run: { type: "media", op: "toggle" } })
+    out.push({ title: "Next Track", glyph: "󰒭", keys: ["Shift", "→"], run: { type: "media", op: "next" } })
+    out.push({ title: "Previous Track", glyph: "󰒮", keys: ["Shift", "←"], run: { type: "media", op: "previous" } })
+  } else if (id === "stocks" && ctx.symbol) {
+    out.push({ title: "Open in Yahoo Finance", glyph: GLYPHS.open, keys: ["↵"], run: { type: "open", url: "https://finance.yahoo.com/quote/" + encodeURIComponent(ctx.symbol) } })
+  }
+  var manage = { title: "Manage Widgets", glyph: GLYPHS.widgets, keys: out.length > 0 ? [] : ["↵"], run: { type: "config", page: "widgets" } }
+  if (out.length > 0) out.push({ type: "separator" })
+  else out.push(manage)
+  if (ctx.stacked) out.push({ title: "Next Widget in Slot", glyph: "󰁅", keys: ["Ctrl", "↓"], run: { type: "widget-flip" } })
+  if (out.indexOf(manage) < 0) out.push(manage)
   return out
 }
 
@@ -877,6 +913,9 @@ if (typeof module !== "undefined") {
     filterActions: filterActions,
     comboFor: comboFor,
     findShortcut: findShortcut,
-    primaryTitle: primaryTitle
+    primaryTitle: primaryTitle,
+    visibleSlots: visibleSlots,
+    pickPlayer: pickPlayer,
+    widgetActions: widgetActions
   }
 }

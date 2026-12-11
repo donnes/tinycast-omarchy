@@ -86,6 +86,8 @@ pub struct Config {
     pub search_engine: Option<String>,
     #[serde(default)]
     pub features: Features,
+    #[serde(default)]
+    pub widgets: Widgets,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub providers: BTreeMap<String, ProviderSettings>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -140,6 +142,42 @@ impl Default for Features {
             omarchy: true,
             confirm_destructive: true,
         }
+    }
+}
+
+pub const WIDGETS: &[&str] = &["now-playing", "ai-usage", "battery", "clocks", "weather", "stocks"];
+pub const WIDGET_SLOTS: usize = 3;
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Widgets {
+    #[serde(default = "default_slots")]
+    pub slots: Vec<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clocks: Vec<String>,
+    #[serde(default = "default_stocks")]
+    pub stocks: Vec<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub location: String,
+}
+
+fn default_slots() -> Vec<Vec<String>> {
+    vec![vec!["now-playing".into()], vec!["ai-usage".into()], vec!["clocks".into(), "battery".into()]]
+}
+
+fn default_stocks() -> Vec<String> {
+    vec!["AAPL".into(), "MSFT".into()]
+}
+
+impl Default for Widgets {
+    fn default() -> Self {
+        Widgets { slots: default_slots(), clocks: Vec::new(), stocks: default_stocks(), location: String::new() }
+    }
+}
+
+impl Widgets {
+    pub fn placed(&self, id: &str) -> bool {
+        self.slots.iter().flatten().any(|placed| placed == id)
     }
 }
 
@@ -290,6 +328,12 @@ pub fn validate(config: &Config) -> Result<(), String> {
         if command.name.trim().is_empty() || command.run.trim().is_empty() {
             return Err("every command needs a name and something to run".into());
         }
+    }
+    if config.widgets.slots.len() > WIDGET_SLOTS {
+        return Err(format!("widgets take at most {WIDGET_SLOTS} slots"));
+    }
+    if let Some(unknown) = config.widgets.slots.iter().flatten().find(|id| !WIDGETS.contains(&id.as_str())) {
+        return Err(format!("“{unknown}” is not a widget"));
     }
     Ok(())
 }
@@ -487,6 +531,16 @@ hidden = ["gpt-5.6-luna"]
         assert!(validate(&config).unwrap_err().contains("twice"));
         config.hotkey = Some("SUPER + ".into());
         assert!(validate(&config).is_err());
+    }
+
+    #[test]
+    fn widgets_default_to_local_ones_and_reject_unknown_ids() {
+        let config = config();
+        assert!(config.widgets.placed("now-playing"));
+        assert!(!config.widgets.placed("weather") && !config.widgets.placed("stocks"));
+        let mut bad = config.clone();
+        bad.widgets.slots[0].push("radar".into());
+        assert!(validate(&bad).unwrap_err().contains("radar"));
     }
 
     #[test]

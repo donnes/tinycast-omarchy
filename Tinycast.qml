@@ -1,6 +1,8 @@
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
+import Quickshell.Services.Mpris
+import Quickshell.Services.UPower
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
@@ -17,6 +19,7 @@ Item {
   readonly property var appLibrary: root.shell ? root.shell.appLibrary : null
 
   property bool opened: false
+  onOpenedChanged: if (!root.opened) root.send({ id: 0, op: "widgets-closed" })
   property string view: "root"
   property string scope: ""
   property string viewTitle: ""
@@ -70,6 +73,24 @@ Item {
   signal settingsSaved()
   property var clipboardHistory: []
   property var emojis: []
+  property var widgetData: ({})
+  property int widgetIndex: 0
+  property var widgetPages: ({})
+  readonly property var mediaPlayer: Results.pickPlayer(Mpris.players ? Mpris.players.values : [])
+  readonly property var battery: UPower.displayDevice
+  readonly property bool hasBattery: !!root.battery && root.battery.isLaptopBattery
+  readonly property var widgetSlots: Results.visibleSlots((root.settings.widgets || {}).slots || [], {
+    "now-playing": !!root.mediaPlayer,
+    "ai-usage": (root.widgetData.usage || []).length > 0,
+    battery: root.hasBattery,
+    clocks: (root.widgetData.clocks || []).length > 0,
+    weather: root.widgetData.weather !== undefined,
+    stocks: (root.widgetData.stocks || []).length > 0
+  })
+  readonly property string widgetSlotsKey: JSON.stringify(root.widgetSlots)
+  readonly property bool onWidgets: !!root.selectedRow && root.selectedRow.type === "widgets"
+  readonly property string selectedWidget: root.widgetAt(Math.min(root.widgetIndex, root.widgetSlots.length - 1))
+  onWidgetSlotsKeyChanged: if (root.opened && root.view === "root" && !root.query) root.rebuild(false)
 
   readonly property string pluginDir: decodeURIComponent(String(Qt.resolvedUrl(".")).replace(/^file:\/\//, "")).replace(/\/$/, "")
   readonly property string home: Quickshell.env("HOME")
@@ -96,11 +117,19 @@ Item {
   readonly property int headerRowHeight: Math.max(Style.space(28), Style.font.caption + Style.spacing.lg * 2)
   readonly property int emojiCell: Math.max(Style.space(48), Style.font.display + Style.spacing.xxl * 2)
   readonly property int pillHeight: Math.max(Style.space(38), Style.font.body + Style.spacing.lg * 2 + Style.spacing.md)
+  readonly property int widgetHeight: Math.max(Style.space(78), Style.font.title * 3 + Style.spacing.xxl * 2)
 
   readonly property var selectedRow: root.view === "emoji" ? null : (root.rows[root.selectedIndex] || null)
   readonly property var selectedEmoji: root.view === "emoji" ? (root.emojiRows[root.selectedIndex] || null) : null
   readonly property var itemActions: {
     if (root.view === "ai") return root.aiActions()
+    if (root.onWidgets) {
+      return Results.widgetActions(root.selectedWidget, {
+        playing: !!root.mediaPlayer && root.mediaPlayer.isPlaying,
+        symbol: ((root.widgetData.stocks || [])[0] || {}).symbol || "",
+        stacked: (root.widgetSlots[Math.min(root.widgetIndex, root.widgetSlots.length - 1)] || []).length > 1
+      })
+    }
     if (root.selectedEmoji) {
       return [
         { title: "Paste Emoji", glyph: "󰆒", keys: ["↵"], run: { type: "emoji", mode: "paste" } },
@@ -149,6 +178,7 @@ Item {
     root.closeActions()
     if (root.appLibrary) root.appLibrary.refreshIcons()
     root.send({ id: 0, op: "omarchy" })
+    root.send({ id: 0, op: "widgets" })
     root.enterView(view, scope, title)
     Qt.callLater(function() { searchInput.forceActiveFocus() })
   }
@@ -497,7 +527,14 @@ Item {
     if (message.group === "settings") {
       root.settings = message.settings || {}
       root.settingsMeta = message.meta || {}
-      if (root.opened) root.rebuild(false)
+      if (root.opened) {
+        root.send({ id: 0, op: "widgets" })
+        root.rebuild(false)
+      }
+      return
+    }
+    if (message.group === "widgets") {
+      root.widgetData = message
       return
     }
     if (message.group === "ai-models") {
@@ -624,6 +661,7 @@ Item {
         items: root.settings.items || {},
         features: root.settings.features || {},
         searchEngine: root.settings.search_engine || "",
+        widgets: root.widgetSlots.length > 0,
         nowMs: Date.now()
       })
     }
@@ -650,8 +688,39 @@ Item {
   }
 
   function firstSelectable() {
-    for (var i = 0; i < root.rows.length; i++) if (root.selectable(i)) return i
+    for (var i = 0; i < root.rows.length; i++) if (root.selectable(i) && root.rows[i].type !== "widgets") return i
     return 0
+  }
+
+  function widgetAt(slotIndex) {
+    var slot = root.widgetSlots[slotIndex] || []
+    return slot.length > 0 ? slot[(root.widgetPages[slotIndex] || 0) % slot.length] : ""
+  }
+
+  function selectWidget(rowIndex, slotIndex) {
+    root.selectedIndex = rowIndex
+    root.widgetIndex = slotIndex
+  }
+
+  function moveWidget(step) {
+    root.widgetIndex = Math.max(0, Math.min(root.widgetSlots.length - 1, root.widgetIndex + step))
+  }
+
+  function flipWidget(step) {
+    var index = Math.min(root.widgetIndex, root.widgetSlots.length - 1)
+    var count = (root.widgetSlots[index] || []).length
+    if (count < 2) return
+    var pages = Object.assign({}, root.widgetPages)
+    pages[index] = ((pages[index] || 0) + step + count) % count
+    root.widgetPages = pages
+  }
+
+  function media(op) {
+    var player = root.mediaPlayer
+    if (!player) return
+    if (op === "next") player.next()
+    else if (op === "previous") player.previous()
+    else player.togglePlaying()
   }
 
   function move(delta) {
@@ -780,7 +849,13 @@ Item {
       else if (root.shell) root.shell.summon((root.manifest && root.manifest.id) || "donnes.tinycast", JSON.stringify({ view: action.view, scope: action.scope || "", title: row ? row.title : "" }))
       return
     case "config":
-      root.openSettings("")
+      root.openSettings(action.page || "")
+      return
+    case "media":
+      root.media(action.op)
+      return
+    case "widget-flip":
+      root.flipWidget(1)
       return
     case "copy":
       root.dismiss()
@@ -960,6 +1035,10 @@ Item {
     else if (event.key >= Qt.Key_A && event.key <= Qt.Key_Z) key = String.fromCharCode(event.key)
     else if (event.key >= Qt.Key_0 && event.key <= Qt.Key_9) key = String.fromCharCode(event.key)
     else if (event.key === Qt.Key_Comma) key = ","
+    else if (event.key === Qt.Key_Left) key = "←"
+    else if (event.key === Qt.Key_Right) key = "→"
+    else if (event.key === Qt.Key_Up) key = "↑"
+    else if (event.key === Qt.Key_Down) key = "↓"
     else return ""
     return Results.comboFor({
       ctrl: (event.modifiers & Qt.ControlModifier) !== 0,
@@ -1011,6 +1090,20 @@ Item {
       if (root.opened) root.requestCore()
     }
     onExited: restartCore.restart()
+  }
+
+  Timer {
+    interval: 30 * 1000
+    repeat: true
+    running: root.opened && root.view === "root"
+    onTriggered: root.send({ id: 0, op: "widgets" })
+  }
+
+  Timer {
+    interval: 1000
+    repeat: true
+    running: root.opened && root.view === "root" && !!root.mediaPlayer && root.mediaPlayer.isPlaying
+    onTriggered: root.mediaPlayer.positionChanged()
   }
 
   Timer {
@@ -1178,6 +1271,10 @@ Item {
             root.run({ type: "config" }, null)
           } else if (ctrl && !(event.modifiers & (Qt.ShiftModifier | Qt.AltModifier)) && event.key >= Qt.Key_1 && event.key <= Qt.Key_9 && root.view === "root") {
             root.favoriteAt(event.key - Qt.Key_1)
+          } else if (root.onWidgets && !ctrl && !(event.modifiers & Qt.ShiftModifier) && (Util.readingKey(event) === Qt.Key_Left || Util.readingKey(event) === Qt.Key_Right)) {
+            root.moveWidget(Util.readingKey(event) === Qt.Key_Right ? 1 : -1)
+          } else if (root.onWidgets && ctrl && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
+            root.flipWidget(event.key === Qt.Key_Down ? 1 : -1)
           } else if (event.key === Qt.Key_Down || (ctrl && event.key === Qt.Key_N)) {
             root.move(grid ? columns : 1)
           } else if (event.key === Qt.Key_Up || (ctrl && event.key === Qt.Key_P)) {
@@ -1410,7 +1507,7 @@ Item {
               required property var modelData
               required property int index
               width: ListView.view.width
-              sourceComponent: modelData.type === "header" ? headerRow : (modelData.type === "answer" ? answerRow : itemRow)
+              sourceComponent: modelData.type === "header" ? headerRow : (modelData.type === "answer" ? answerRow : (modelData.type === "widgets" ? widgetsRow : itemRow))
             }
           }
 
@@ -2245,6 +2342,586 @@ Item {
           color: Util.alpha(Commons.Color.menu.text, 0.6)
           font.family: Style.font.menuFamily
           font.pixelSize: Style.font.caption
+        }
+      }
+    }
+  }
+
+  component WidgetCard: Rectangle {
+    id: widgetCard
+    property int rowIndex: -1
+    property int slotIndex: 0
+    property bool active: false
+    readonly property var slot: root.widgetSlots[slotIndex] || []
+    readonly property string widget: root.widgetAt(slotIndex)
+    radius: Math.max(Style.cornerRadius, Style.space(10))
+    color: Util.alpha(root.foreground, widgetCard.active ? 0.08 : 0.04)
+    border.color: widgetCard.active ? Util.alpha(root.foreground, 0.45) : "transparent"
+    border.width: Math.max(1, Style.spacing.hairline)
+
+    onWidgetChanged: flipIn.restart()
+
+    MouseArea {
+      id: cardHover
+      anchors.fill: parent
+      hoverEnabled: true
+      acceptedButtons: Qt.LeftButton | Qt.RightButton
+      cursorShape: Qt.PointingHandCursor
+      onPositionChanged: function(mouse) { if (pointerGate.moved(cardHover, mouse)) root.selectWidget(widgetCard.rowIndex, widgetCard.slotIndex) }
+      onClicked: function(mouse) {
+        root.selectWidget(widgetCard.rowIndex, widgetCard.slotIndex)
+        if (mouse.button === Qt.RightButton) root.openActions("item")
+        else root.activate(false)
+      }
+    }
+
+    Loader {
+      id: widgetContent
+      anchors.fill: parent
+      anchors.leftMargin: Style.spacing.xxl
+      anchors.rightMargin: widgetCard.slot.length > 1 ? Style.spacing.xxl * 2 : Style.spacing.xxl
+      anchors.topMargin: Style.spacing.lg
+      anchors.bottomMargin: Style.spacing.lg
+      sourceComponent: ({
+        "now-playing": nowPlayingWidget,
+        "ai-usage": usageWidget,
+        battery: batteryWidget,
+        clocks: clocksWidget,
+        weather: weatherWidget,
+        stocks: stocksWidget
+      })[widgetCard.widget] || null
+      transform: Translate { id: flipShift }
+    }
+
+    ParallelAnimation {
+      id: flipIn
+      NumberAnimation { target: widgetContent; property: "opacity"; from: 0; to: 1; duration: Style.duration(160); easing.type: Easing.OutCubic }
+      NumberAnimation { target: flipShift; property: "y"; from: Style.space(6); to: 0; duration: Style.duration(160); easing.type: Easing.OutCubic }
+    }
+
+    Column {
+      visible: widgetCard.slot.length > 1
+      anchors.right: parent.right
+      anchors.rightMargin: Style.spacing.lg
+      anchors.verticalCenter: parent.verticalCenter
+      spacing: Style.space(4)
+
+      Repeater {
+        model: widgetCard.slot.length
+        Rectangle {
+          required property int index
+          width: Style.space(4)
+          height: width
+          radius: width / 2
+          color: widgetCard.slot[index] === widgetCard.widget ? root.foreground : Util.alpha(root.foreground, 0.3)
+        }
+      }
+    }
+  }
+
+  component WidgetButton: Text {
+    id: widgetButton
+    property bool available: true
+    signal clicked()
+    textFormat: Text.PlainText
+    color: !widgetButton.available ? Util.alpha(root.foreground, 0.3) : (buttonArea.containsMouse ? root.foreground : Util.alpha(root.foreground, 0.75))
+    font.family: root.fontFamily
+    font.pixelSize: Style.font.iconLarge
+
+    MouseArea {
+      id: buttonArea
+      anchors.fill: parent
+      anchors.margins: -Style.spacing.xs
+      hoverEnabled: true
+      cursorShape: widgetButton.available ? Qt.PointingHandCursor : Qt.ArrowCursor
+      onClicked: if (widgetButton.available) widgetButton.clicked()
+    }
+  }
+
+  component WidgetLine: Item {
+    property alias label: lineLabel.text
+    property alias value: lineValue.text
+    property color valueColor: root.foreground
+    width: parent ? parent.width : 0
+    height: lineLabel.implicitHeight
+
+    Text {
+      id: lineLabel
+      textFormat: Text.PlainText
+      anchors.left: parent.left
+      anchors.right: lineValue.left
+      anchors.rightMargin: Style.spacing.md
+      color: root.muted
+      font.family: root.fontFamily
+      font.pixelSize: Style.font.body
+      elide: Text.ElideRight
+    }
+
+    Text {
+      id: lineValue
+      textFormat: Text.PlainText
+      anchors.right: parent.right
+      color: parent.valueColor
+      font.family: root.fontFamily
+      font.pixelSize: Style.font.body
+    }
+  }
+
+  Component {
+    id: widgetsRow
+
+    Item {
+      id: strip
+      readonly property int rowIndex: parent ? parent.index : -1
+      readonly property bool selected: rowIndex === root.selectedIndex
+      height: root.widgetHeight + Style.spacing.md
+
+      Row {
+        id: cards
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        height: root.widgetHeight
+        spacing: Style.spacing.md
+
+        Repeater {
+          model: root.widgetSlots.length
+
+          WidgetCard {
+            required property int index
+            rowIndex: strip.rowIndex
+            slotIndex: index
+            active: strip.selected && Math.min(root.widgetIndex, root.widgetSlots.length - 1) === index
+            width: (cards.width - cards.spacing * (root.widgetSlots.length - 1)) / root.widgetSlots.length
+            height: cards.height
+          }
+        }
+      }
+    }
+  }
+
+  Component {
+    id: nowPlayingWidget
+
+    Item {
+      id: nowPlaying
+      readonly property var player: root.mediaPlayer
+      readonly property string art: root.opened && nowPlaying.player ? String(nowPlaying.player.trackArtUrl || "") : ""
+      readonly property real progress: nowPlaying.player && nowPlaying.player.length > 0 ? Math.min(1, nowPlaying.player.position / nowPlaying.player.length) : 0
+
+      Rectangle {
+        id: artBox
+        anchors.left: parent.left
+        anchors.verticalCenter: parent.verticalCenter
+        width: parent.height
+        height: width
+        radius: Math.max(Style.cornerRadius, Style.space(6))
+        color: Util.alpha(root.foreground, 0.08)
+        clip: true
+
+        Image {
+          id: artImage
+          anchors.fill: parent
+          visible: artImage.status === Image.Ready
+          source: nowPlaying.art
+          sourceSize.width: width * Screen.devicePixelRatio
+          sourceSize.height: height * Screen.devicePixelRatio
+          fillMode: Image.PreserveAspectCrop
+          asynchronous: true
+        }
+
+        Text {
+          anchors.centerIn: parent
+          visible: !artImage.visible
+          text: "󰝚"
+          color: root.muted
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.iconLarge
+        }
+      }
+
+      Column {
+        anchors.left: artBox.right
+        anchors.leftMargin: Style.spacing.xxl
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: Style.spacing.xs
+
+        Text {
+          textFormat: Text.PlainText
+          width: parent.width
+          text: nowPlaying.player ? (nowPlaying.player.trackTitle || nowPlaying.player.identity || "") : ""
+          color: root.foreground
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.body
+          font.bold: true
+          elide: Text.ElideRight
+        }
+
+        Text {
+          textFormat: Text.PlainText
+          width: parent.width
+          visible: text !== ""
+          text: nowPlaying.player ? (nowPlaying.player.trackArtist || "") : ""
+          color: root.muted
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          elide: Text.ElideRight
+        }
+
+        Item {
+          width: parent.width
+          height: controls.height
+
+          Row {
+            id: controls
+            spacing: Style.spacing.lg
+
+            WidgetButton {
+              text: "󰒮"
+              available: !!nowPlaying.player && nowPlaying.player.canGoPrevious
+              onClicked: root.media("previous")
+            }
+
+            WidgetButton {
+              text: nowPlaying.player && nowPlaying.player.isPlaying ? "󰏤" : "󰐊"
+              available: !!nowPlaying.player && nowPlaying.player.canTogglePlaying
+              onClicked: root.media("toggle")
+            }
+
+            WidgetButton {
+              text: "󰒭"
+              available: !!nowPlaying.player && nowPlaying.player.canGoNext
+              onClicked: root.media("next")
+            }
+          }
+
+          Rectangle {
+            visible: !!nowPlaying.player && nowPlaying.player.length > 0
+            anchors.left: controls.right
+            anchors.leftMargin: Style.spacing.lg
+            anchors.right: parent.right
+            anchors.verticalCenter: controls.verticalCenter
+            height: Math.max(2, Style.space(3))
+            radius: height / 2
+            color: Util.alpha(root.foreground, 0.15)
+
+            Rectangle {
+              width: parent.width * nowPlaying.progress
+              height: parent.height
+              radius: parent.radius
+              color: root.foreground
+            }
+          }
+        }
+      }
+    }
+  }
+
+  Component {
+    id: usageWidget
+
+    Item {
+      Column {
+        id: usageRows
+        anchors.verticalCenter: parent.verticalCenter
+        width: parent.width
+        spacing: Style.spacing.sm
+
+        Repeater {
+          model: root.widgetData.usage || []
+
+          Item {
+            required property var modelData
+            width: usageRows.width
+            height: usageName.implicitHeight
+
+            Text {
+              id: usageName
+              textFormat: Text.PlainText
+              width: parent.width * 0.34
+              text: modelData.name
+              color: root.foreground
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.body
+              elide: Text.ElideRight
+            }
+
+            Rectangle {
+              anchors.left: usageName.right
+              anchors.leftMargin: Style.spacing.md
+              anchors.right: usagePercent.left
+              anchors.rightMargin: Style.spacing.md
+              anchors.verticalCenter: parent.verticalCenter
+              height: Math.max(2, Style.space(4))
+              radius: height / 2
+              color: Util.alpha(root.foreground, 0.12)
+
+              Rectangle {
+                width: parent.width * modelData.percent
+                height: parent.height
+                radius: parent.radius
+                color: modelData.percent >= 0.9 ? root.danger : root.foreground
+              }
+            }
+
+            Text {
+              id: usagePercent
+              textFormat: Text.PlainText
+              anchors.right: parent.right
+              width: Style.space(40)
+              horizontalAlignment: Text.AlignRight
+              text: Math.round(modelData.percent * 100) + "%"
+              color: root.muted
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.body
+            }
+          }
+        }
+      }
+    }
+  }
+
+  Component {
+    id: clocksWidget
+
+    Item {
+      Column {
+        anchors.verticalCenter: parent.verticalCenter
+        width: parent.width
+        spacing: Style.spacing.xs
+
+        Repeater {
+          model: root.widgetData.clocks || []
+          WidgetLine { required property var modelData; label: modelData.label; value: modelData.time }
+        }
+      }
+    }
+  }
+
+  Component {
+    id: batteryWidget
+
+    Item {
+      id: batteryCard
+      readonly property var device: root.battery
+      readonly property bool charging: !!batteryCard.device && batteryCard.device.state === UPowerDeviceState.Charging
+      readonly property bool full: !!batteryCard.device && batteryCard.device.state === UPowerDeviceState.FullyCharged
+      readonly property int seconds: !batteryCard.device ? 0 : (batteryCard.charging ? batteryCard.device.timeToFull : batteryCard.device.timeToEmpty)
+
+      function duration(total) {
+        var minutes = Math.round(total / 60)
+        return Math.floor(minutes / 60) + "h " + (minutes % 60) + "m"
+      }
+
+      Text {
+        id: batteryLevel
+        textFormat: Text.PlainText
+        anchors.left: parent.left
+        anchors.verticalCenter: parent.verticalCenter
+        text: batteryCard.device ? Math.round(batteryCard.device.percentage * 100) + "%" : ""
+        color: root.foreground
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.display
+      }
+
+      Column {
+        anchors.left: batteryLevel.right
+        anchors.leftMargin: Style.spacing.xxl
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+
+        Text {
+          textFormat: Text.PlainText
+          width: parent.width
+          text: batteryCard.full ? "󰁹 Full" : (batteryCard.charging ? "󰂄 Charging" : "󰁹 Battery")
+          color: root.foreground
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.body
+          elide: Text.ElideRight
+        }
+
+        Text {
+          textFormat: Text.PlainText
+          width: parent.width
+          visible: !batteryCard.full && batteryCard.seconds > 0
+          text: batteryCard.duration(batteryCard.seconds) + (batteryCard.charging ? " to full" : " left")
+          color: root.muted
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          elide: Text.ElideRight
+        }
+      }
+    }
+  }
+
+  Component {
+    id: weatherWidget
+
+    Item {
+      id: weatherCard
+      readonly property var weather: root.widgetData.weather || null
+      readonly property bool ready: !!weatherCard.weather && !weatherCard.weather.error
+
+      Text {
+        textFormat: Text.PlainText
+        visible: !weatherCard.ready
+        anchors.fill: parent
+        verticalAlignment: Text.AlignVCenter
+        text: weatherCard.weather ? weatherCard.weather.error : "Loading weather…"
+        color: root.muted
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.body
+        wrapMode: Text.Wrap
+        elide: Text.ElideRight
+      }
+
+      Text {
+        id: temperature
+        textFormat: Text.PlainText
+        visible: weatherCard.ready
+        anchors.left: parent.left
+        anchors.verticalCenter: parent.verticalCenter
+        text: weatherCard.ready ? weatherCard.weather.temperature + "°" : ""
+        color: root.foreground
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.display
+      }
+
+      Column {
+        visible: weatherCard.ready
+        anchors.left: temperature.right
+        anchors.leftMargin: Style.spacing.xxl
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+
+        Text {
+          textFormat: Text.PlainText
+          width: parent.width
+          text: weatherCard.ready ? weatherCard.weather.glyph + " " + weatherCard.weather.place : ""
+          color: root.foreground
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.body
+          elide: Text.ElideRight
+        }
+
+        Text {
+          textFormat: Text.PlainText
+          width: parent.width
+          text: weatherCard.ready ? [weatherCard.weather.condition, "H" + weatherCard.weather.high + "° L" + weatherCard.weather.low + "°"].filter(function(part) { return part }).join(" · ") : ""
+          color: root.muted
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          elide: Text.ElideRight
+        }
+      }
+    }
+  }
+
+  Component {
+    id: stocksWidget
+
+    Item {
+      id: stocksCard
+      readonly property var quotes: root.widgetData.stocks || []
+      readonly property var first: stocksCard.quotes[0] || ({ closes: [] })
+
+      function trendColor(change) {
+        return change > 0 ? root.up : (change < 0 ? root.danger : root.muted)
+      }
+
+      function changeText(change) {
+        return (change > 0 ? "+" : "") + Number(change).toFixed(2) + "%"
+      }
+
+      Column {
+        visible: stocksCard.quotes.length > 1
+        anchors.verticalCenter: parent.verticalCenter
+        width: parent.width
+        spacing: Style.spacing.xs
+
+        Repeater {
+          model: stocksCard.quotes
+
+          Item {
+            required property var modelData
+            width: parent.width
+            height: symbolText.implicitHeight
+
+            Text {
+              id: symbolText
+              textFormat: Text.PlainText
+              text: modelData.label
+              color: root.foreground
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.body
+            }
+
+            Text {
+              id: changeText
+              textFormat: Text.PlainText
+              anchors.right: parent.right
+              text: stocksCard.changeText(modelData.change)
+              color: stocksCard.trendColor(modelData.change)
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.body
+            }
+
+            Text {
+              textFormat: Text.PlainText
+              anchors.right: changeText.left
+              anchors.rightMargin: Style.spacing.md
+              text: modelData.price
+              color: root.muted
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.body
+            }
+          }
+        }
+      }
+
+      Item {
+        visible: stocksCard.quotes.length === 1
+        anchors.fill: parent
+
+        WidgetLine {
+          id: quoteLine
+          anchors.top: parent.top
+          label: stocksCard.first.label || ""
+          value: (stocksCard.first.price || "") + "  " + stocksCard.changeText(stocksCard.first.change || 0)
+          valueColor: stocksCard.trendColor(stocksCard.first.change || 0)
+        }
+
+        Canvas {
+          id: sparkline
+          anchors.top: quoteLine.bottom
+          anchors.topMargin: Style.spacing.md
+          anchors.bottom: parent.bottom
+          anchors.left: parent.left
+          anchors.right: parent.right
+          property var points: stocksCard.first.closes || []
+          property color stroke: stocksCard.trendColor(stocksCard.first.change || 0)
+          onPointsChanged: requestPaint()
+          onStrokeChanged: requestPaint()
+          onWidthChanged: requestPaint()
+          onHeightChanged: requestPaint()
+          onPaint: {
+            var ctx = getContext("2d")
+            ctx.reset()
+            if (points.length < 2) return
+            var low = Math.min.apply(null, points)
+            var span = Math.max.apply(null, points) - low || 1
+            ctx.strokeStyle = stroke
+            ctx.lineWidth = Math.max(1, Style.space(1.5))
+            ctx.beginPath()
+            for (var i = 0; i < points.length; i++) {
+              var x = i / (points.length - 1) * width
+              var y = height - (points[i] - low) / span * (height - ctx.lineWidth) - ctx.lineWidth / 2
+              if (i === 0) ctx.moveTo(x, y)
+              else ctx.lineTo(x, y)
+            }
+            ctx.stroke()
+          }
         }
       }
     }

@@ -51,6 +51,11 @@ reopen saved chats or continue in the terminal.
 
 <p align="center"><img src="docs/quick-ai.png" alt="Quick AI answer"></p>
 
+**Widgets.** A strip of cards above the empty search: Now Playing with track controls, AI usage
+limits, battery and clocks, plus opt-in weather and stocks. `↑` from the first result selects the
+strip, `←`/`→` moves between cards, `Enter` acts and `Shift+←`/`→` skips tracks. Search Manage
+Widgets to arrange them.
+
 **Omarchy menu.** Browse and search every entry, with confirmation before destructive actions.
 
 <p align="center"><img src="docs/omarchy-menu.png" alt="Omarchy menu"></p>
@@ -96,7 +101,8 @@ Recording a hotkey writes `~/.config/hypr/tinycast.lua` and, the first time, add
 until then.
 
 Exchange rates come from open.er-api.com (cached locally for 12 hours); stock and crypto quotes
-come from Yahoo Finance only when a search asks for them. Quick AI talks to your agent CLIs
+come from Yahoo Finance only when a search asks for them. The Weather and Stocks widgets are off
+by default; once placed, they fetch from Open-Meteo and Yahoo Finance while the launcher is open. Quick AI talks to your agent CLIs
 directly, and chats are saved in `~/.local/state/tinycast/chats.json`.
 
 ## Develop

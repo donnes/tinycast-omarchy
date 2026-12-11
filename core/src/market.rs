@@ -152,6 +152,20 @@ struct Chart {
 #[derive(Deserialize)]
 struct ChartResult {
     meta: Meta,
+    #[serde(default)]
+    indicators: Option<Indicators>,
+}
+
+#[derive(Deserialize)]
+struct Indicators {
+    #[serde(default)]
+    quote: Vec<Closes>,
+}
+
+#[derive(Deserialize)]
+struct Closes {
+    #[serde(default)]
+    close: Vec<Option<f64>>,
 }
 
 #[derive(Deserialize)]
@@ -236,6 +250,34 @@ impl Market {
         let quote = self.quote(&symbol)?;
         Ok(quote_item(&quote, query, rates, default_currency))
     }
+}
+
+#[derive(Clone, Debug)]
+pub struct Intraday {
+    pub symbol: String,
+    pub currency: String,
+    pub price: f64,
+    pub previous_close: f64,
+    pub closes: Vec<f64>,
+}
+
+pub fn intraday(symbol: &str) -> Result<Intraday, String> {
+    let url = format!("https://query1.finance.yahoo.com/v8/finance/chart/{}?range=1d&interval=15m", net::encode(symbol));
+    let response: ChartResponse = net::get_json(&url)?;
+    let result = response.chart.result.and_then(|r| r.into_iter().next()).ok_or("no quote")?;
+    let price = result.meta.regular_market_price.ok_or("no price")?;
+    let closes = result
+        .indicators
+        .and_then(|i| i.quote.into_iter().next())
+        .map(|q| q.close.into_iter().flatten().collect())
+        .unwrap_or_default();
+    Ok(Intraday {
+        symbol: result.meta.symbol,
+        currency: result.meta.currency.unwrap_or_else(|| "USD".into()).to_uppercase(),
+        previous_close: result.meta.chart_previous_close.or(result.meta.previous_close).unwrap_or(price),
+        price,
+        closes,
+    })
 }
 
 pub fn quote_item(quote: &Quote, query: &Query, rates: Option<&Rates>, default_currency: &str) -> Item {
