@@ -10,10 +10,13 @@ It's listed in the Omarchy plugin marketplace. Linux with Omarchy 4.5+ only.
 1. **The user's setup stays theirs.** Tinycast changes no Hyprland file until the user records a
    hotkey, and removing the plugin brings back the stock menu. Its own state lives in
    `~/.config/tinycast/config.toml` and `~/.local/state/tinycast/`.
-2. **Nothing leaves the machine unless a search asks for it.** No account, no telemetry. Stock
-   quotes are fetched only when a search asks for one, and exchange rates are cached for 12 hours.
-   The one background request is a daily `git ls-remote` against the plugin's own origin, to
-   show "Update available".
+2. **Nothing leaves the machine unless a search or the user's own setting asks for it.** No
+   account, no telemetry. Stock quotes are fetched only when a search asks for one, and exchange
+   rates are cached for 12 hours. The Weather and Stocks widgets are off until the user places
+   them, then fetch while the launcher is open (cached 30 and 5 minutes). Every other widget
+   reads local data, except Now Playing album art, which loads from the URL the player provides
+   while the launcher is open. The one background request is a daily `git ls-remote` against the
+   plugin's own origin, to show "Update available".
 3. **One process, keyboard first.** Everything runs inside omarchy-shell plus the `core` helper,
    never a second Quickshell process. Every action works from the keyboard.
 

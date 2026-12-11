@@ -287,3 +287,30 @@ test("saved chats keep the newest first and are searchable by anything said in t
   assert.deepEqual(R.actionsFor(rows[0], {}).filter((a) => a.title).map((a) => a.title), ["Open Chat", "Delete Chat"])
   assert.equal(R.chatTitle("  a long question\nwith more lines"), "a long question")
 })
+
+test("the widget strip leads the empty launcher and stays out of searches", () => {
+  const empty = R.buildRoot({ query: "", apps, config, widgets: true, nowMs: now })
+  assert.equal(empty[0].type, "widgets")
+  const searched = R.buildRoot({ query: "f", apps, config, widgets: true, nowMs: now })
+  assert.ok(searched.every((r) => r.type !== "widgets"))
+})
+
+test("widget slots skip widgets with nothing to show and close empty slots", () => {
+  const slots = [["now-playing"], ["ai-usage", "stocks"], ["clocks", "battery"]]
+  assert.deepEqual(R.visibleSlots(slots, { "ai-usage": true, clocks: true }), [["ai-usage"], ["clocks"]])
+})
+
+test("Now Playing follows the playing player and ignores playerctld's proxy", () => {
+  const paused = { dbusName: "org.mpris.MediaPlayer2.mpv", trackTitle: "Intro", isPlaying: false }
+  const proxy = { dbusName: "org.mpris.MediaPlayer2.playerctld", trackTitle: "Song", isPlaying: true }
+  const spotify = { dbusName: "org.mpris.MediaPlayer2.spotify", trackTitle: "Song", isPlaying: true }
+  assert.equal(R.pickPlayer([paused, proxy, spotify]), spotify)
+  assert.equal(R.pickPlayer([proxy, paused]), paused)
+})
+
+test("Shift+arrows skip tracks from the Now Playing widget", () => {
+  const actions = R.widgetActions("now-playing", { playing: true })
+  assert.equal(actions[0].title, "Pause")
+  assert.equal(R.findShortcut(actions, R.comboFor({ shift: true, key: "→" })).run.op, "next")
+  assert.equal(R.findShortcut(actions, R.comboFor({ shift: true, key: "←" })).run.op, "previous")
+})

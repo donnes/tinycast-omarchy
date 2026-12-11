@@ -146,6 +146,20 @@ fn zone(name: &str, env: &Env) -> Option<Zone> {
         .map(|tz| Zone { tz: *tz, label: title_case(name) })
 }
 
+pub struct CityTime {
+    pub label: String,
+    pub time: String,
+}
+
+pub fn city_time(name: &str, env: &Env) -> Option<CityTime> {
+    let zone = zone(&normalize(name), env)?;
+    Some(zone_time(zone.label, zone.tz, env))
+}
+
+pub fn zone_time(label: String, tz: Tz, env: &Env) -> CityTime {
+    CityTime { label, time: format_time(&env.now.with_timezone(&tz), env.h24) }
+}
+
 fn format_time(time: &DateTime<Tz>, h24: bool) -> String {
     if h24 { time.format("%H:%M").to_string() } else { time.format("%-I:%M %p").to_string() }
 }
